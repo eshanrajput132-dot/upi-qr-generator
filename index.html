@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#f7f4ec" />
+  <title>UPI QR Generator</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>
+    :root { --ink:#25231f; --muted:#706d65; --paper:#f7f4ec; --orange:#e6532e; --line:#e4e0d6; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--paper); color:var(--ink); font-family:Arial,sans-serif; }
+    .wrap { width:min(720px, calc(100% - 28px)); margin:34px auto; }
+    header { margin-bottom:24px; }
+    .brand { font-family:Georgia,serif; font-size:38px; font-weight:700; letter-spacing:-1.5px; }
+    .brand span { color:var(--orange); }
+    .intro { color:var(--muted); font-size:16px; line-height:1.55; margin-top:10px; }
+    .panel { background:#fff; border:1px solid var(--line); border-radius:22px; padding:24px; box-shadow:0 8px 28px rgba(45,38,25,.04); }
+    label { display:block; font-weight:700; color:#625f58; margin:0 0 9px; }
+    .field { margin:0 0 20px; }
+    input { width:100%; border:1.5px solid var(--line); border-radius:15px; padding:17px 16px; font-size:19px; color:var(--ink); outline:none; background:#fff; }
+    input:focus { border-color:var(--orange); }
+    .hint { color:#89857d; font-size:13px; margin-top:7px; line-height:1.4; }
+    button { width:100%; border:0; border-radius:15px; padding:17px; background:var(--orange); color:#fff; font-size:19px; font-weight:700; cursor:pointer; }
+    button:active { transform:scale(.99); }
+    .error { color:#b3261e; font-size:14px; margin:12px 0 0; }
+    #results { margin-top:22px; display:grid; gap:14px; }
+    .qr-card { background:#fff; border:1px solid var(--line); border-radius:18px; padding:18px; display:grid; grid-template-columns:1fr auto; gap:12px; align-items:center; }
+    .qr-card h3 { margin:0 0 6px; font-size:17px; }
+    .amount { font-size:25px; font-weight:800; }
+    .qr { background:#fff; padding:8px; border:1px solid var(--line); border-radius:12px; width:144px; height:144px; display:flex; align-items:center; justify-content:center; }
+    .qr img { max-width:128px; }
+    .download { margin-top:12px; padding:10px 12px; font-size:14px; width:auto; border-radius:10px; }
+    .notice { margin-top:18px; color:#77736b; font-size:12px; line-height:1.5; }
+    @media(max-width:480px) { .wrap{margin:24px auto}.brand{font-size:34px}.panel{padding:19px}.qr-card{grid-template-columns:1fr}.qr{grid-row:1;width:152px;height:152px} }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header>
+      <div class="brand">UPI <span>QR</span></div>
+      <div class="intro">Create UPI QR codes for clearly agreed installment payments. Enter the details below to prepare separate payment requests.</div>
+    </header>
+
+    <section class="panel">
+      <div class="field">
+        <label for="total">Total amount (₹)</label>
+        <input id="total" type="number" min="1" step="0.01" placeholder="e.g. 5000" inputmode="decimal" />
+      </div>
+      <div class="field">
+        <label for="upi">Merchant UPI ID</label>
+        <input id="upi" type="text" placeholder="e.g. shop@upi" autocomplete="off" />
+        <div class="hint">Use the correct UPI ID provided by your bank or payment app.</div>
+      </div>
+      <div class="field">
+        <label for="payee">Payee name (optional)</label>
+        <input id="payee" type="text" placeholder="e.g. Sharma Stores" />
+      </div>
+      <div class="field">
+        <label for="limit">Maximum amount per installment (₹)</label>
+        <input id="limit" type="number" min="1" step="0.01" value="1999" inputmode="decimal" />
+        <div class="hint">Only use installments that the customer and merchant have genuinely agreed to.</div>
+      </div>
+      <button id="generate">Generate QR codes</button>
+      <div id="error" class="error" role="alert"></div>
+    </section>
+
+    <section id="results" aria-live="polite"></section>
+    <p class="notice">This page only creates UPI payment QR codes. It does not collect money, verify payments, or store your details. Your UPI app and payment provider determine applicable fees, limits and terms. Do not use payment splitting to evade fees or payment rules. Never enter or share your UPI PIN on this website.</p>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    function money(n) { return new Intl.NumberFormat('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2}).format(n); }
+    function makeUpiLink(upi, name, amount, note) {
+      const params = new URLSearchParams({ pa:upi, pn:name || 'Payee', am:amount.toFixed(2), cu:'INR', tn:note });
+      return 'upi://pay?' + params.toString();
+    }
+    $('generate').addEventListener('click', () => {
+      const total = Number($('total').value);
+      const upi = $('upi').value.trim();
+      const payee = $('payee').value.trim();
+      const limit = Number($('limit').value);
+      const error = $('error');
+      const results = $('results');
+      error.textContent = '';
+      results.innerHTML = '';
+
+      if (!Number.isFinite(total) || total <= 0) return error.textContent = 'Please enter a valid total amount.';
+      if (!/^[\w.\-]{2,256}@[A-Za-z0-9.\-]{2,64}$/.test(upi)) return error.textContent = 'Please enter a valid UPI ID, such as name@bank.';
+      if (!Number.isFinite(limit) || limit <= 0) return error.textContent = 'Please enter a valid installment limit.';
+      if (limit > total) return error.textContent = 'Installment limit cannot be greater than the total amount.';
+
+      const centsTotal = Math.round(total * 100);
+      const centsLimit = Math.round(limit * 100);
+      const count = Math.ceil(centsTotal / centsLimit);
+      if (count > 100) return error.textContent = 'This demo supports up to 100 installments.';
+      let remaining = centsTotal;
+
+      for (let i=1; i<=count; i++) {
+        const cents = Math.min(centsLimit, remaining);
+        remaining -= cents;
+        const amount = cents / 100;
+        const card = document.createElement('article');
+        card.className = 'qr-card';
+        const info = document.createElement('div');
+        const heading = document.createElement('h3');
+        heading.textContent = `Installment ${i} of ${count}`;
+        const value = document.createElement('div');
+        value.className = 'amount';
+        value.textContent = '₹' + money(amount);
+        const detail = document.createElement('div');
+        detail.className = 'hint';
+        detail.textContent = payee ? `Pay to ${payee}` : `UPI ID: ${upi}`;
+        const qrBox = document.createElement('div');
+        qrBox.className = 'qr';
+        const qrTarget = document.createElement('div');
+        qrBox.appendChild(qrTarget);
+        info.append(heading, value, detail);
+        card.append(info, qrBox);
+        results.appendChild(card);
+
+        const link = makeUpiLink(upi, payee, amount, `Installment ${i} of ${count}`);
+        new QRCode(qrTarget, { text:link, width:128, height:128, correctLevel:QRCode.CorrectLevel.M });
+        const download = document.createElement('button');
+        download.className = 'download';
+        download.textContent = 'Download QR';
+        download.addEventListener('click', () => {
+          const img = qrTarget.querySelector('img');
+          const canvas = qrTarget.querySelector('canvas');
+          const data = img?.src || canvas?.toDataURL('image/png');
+          if (!data) return;
+          const a = document.createElement('a');
+          a.href = data; a.download = `upi-installment-${i}.png`; a.click();
+        });
+        info.appendChild(download);
+      }
+    });
+  </script>
+</body>
+</html>
